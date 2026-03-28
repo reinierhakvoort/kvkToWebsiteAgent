@@ -1,0 +1,13 @@
+.env
+data/bot.db
+data/bot.db-shm
+data/bot.db-wal
+data/outreach.csv
+data/imports/
+output/
+__pycache__/
+*.pyc
+.DS_Store
+scaffold/node_modules/
+output/*/node_modules
+output/*/dist/

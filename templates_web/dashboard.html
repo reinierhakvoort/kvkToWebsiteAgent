@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="nl" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lead Pipeline</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #080c0a;
+      --surface: #0f1410;
+      --surface2: #161d18;
+      --border: #1e2820;
+      --border2: #253028;
+      --text: #c8d4c0;
+      --muted: #4a5e50;
+      --accent: #3dff8a;
+      --accent-dim: #1a7a45;
+      --accent-glow: rgba(61,255,138,0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'JetBrains Mono', monospace;
+      min-height: 100vh;
+      margin: 0;
+      font-size: 13px;
+    }
+    h1,h2,h3,.font-syne { font-family: 'Syne', sans-serif; }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+    /* Status badges */
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 2px 8px; border-radius: 3px; font-size: 11px;
+      font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase;
+    }
+    .badge-dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+    .s-discovered  { background: #1a1e1a; color: #6b7e6e; border: 1px solid #232e25; }
+    .s-evaluated   { background: #1f1a08; color: #c49a2a; border: 1px solid #2e2610; }
+    .s-scraped     { background: #081520; color: #3a9fd4; border: 1px solid #0f2030; }
+    .s-generated   { background: #150d22; color: #9b6bd4; border: 1px solid #201030; }
+    .s-deployed    { background: #081a0f; color: #3dff8a; border: 1px solid #0f2818; }
+    .s-sent        { background: #081a1a; color: #3dd4d4; border: 1px solid #0f2828; }
+    .s-skipped     { background: #1a0808; color: #d44444; border: 1px solid #280f0f; }
+
+    .dot-discovered  { background: #4a5e4e; }
+    .dot-evaluated   { background: #c49a2a; }
+    .dot-scraped     { background: #3a9fd4; }
+    .dot-generated   { background: #9b6bd4; }
+    .dot-deployed    { background: #3dff8a; }
+    .dot-sent        { background: #3dd4d4; }
+    .dot-skipped     { background: #d44444; }
+
+    /* Score bar */
+    .score-bar {
+      height: 3px; border-radius: 2px; background: var(--border2);
+      overflow: hidden; flex: 1; min-width: 60px;
+    }
+    .score-fill { height: 100%; border-radius: 2px; transition: width 0.6s ease; }
+
+    /* Table row hover */
+    .lead-row {
+      cursor: pointer;
+      transition: background 0.1s;
+      border-bottom: 1px solid var(--border);
+    }
+    .lead-row:hover { background: var(--surface2); }
+    .lead-row.active { background: var(--surface2); outline: 1px solid var(--accent-dim); outline-offset: -1px; }
+
+    /* Panel */
+    #detail-panel {
+      transform: translateX(100%);
+      transition: transform 0.3s cubic-bezier(0.16,1,0.3,1);
+      will-change: transform;
+    }
+    #detail-panel.open { transform: translateX(0); }
+
+    /* Score gauge */
+    .gauge-ring {
+      position: relative; width: 64px; height: 64px;
+    }
+    .gauge-ring svg { transform: rotate(-90deg); }
+    .gauge-ring .label {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px; font-weight: 700; font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Action buttons */
+    .pipeline-btn {
+      padding: 7px 14px; border-radius: 4px; font-size: 11px; font-weight: 600;
+      letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer;
+      border: 1px solid transparent; transition: all 0.15s;
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .pipeline-btn.active {
+      background: var(--accent); color: #080c0a; border-color: var(--accent);
+    }
+    .pipeline-btn.active:hover {
+      background: #6fffaa; box-shadow: 0 0 16px var(--accent-glow);
+    }
+    .pipeline-btn.inactive {
+      background: var(--surface); color: var(--muted); border-color: var(--border2);
+      cursor: not-allowed;
+    }
+    .pipeline-btn.running {
+      background: transparent; color: var(--accent); border-color: var(--accent-dim);
+      animation: pulse-border 1.5s ease infinite;
+    }
+    @keyframes pulse-border {
+      0%,100% { box-shadow: 0 0 0 0 var(--accent-glow); }
+      50% { box-shadow: 0 0 0 4px var(--accent-glow); }
+    }
+
+    /* Log terminal */
+    #log-terminal {
+      background: #060908; border: 1px solid var(--border);
+      border-radius: 4px; padding: 12px; max-height: 160px;
+      overflow-y: auto; font-size: 11px; line-height: 1.6;
+      color: #7aaa88;
+    }
+    .log-line-error { color: #d44444; }
+    .log-line-success { color: var(--accent); }
+
+    /* Modal */
+    #run-modal {
+      display: none; position: fixed; inset: 0; z-index: 100;
+      background: rgba(8,12,10,0.85); backdrop-filter: blur(4px);
+      align-items: center; justify-content: center;
+    }
+    #run-modal.open { display: flex; }
+    .modal-box {
+      background: var(--surface); border: 1px solid var(--border2);
+      border-radius: 8px; padding: 28px; width: 420px;
+      box-shadow: 0 24px 64px rgba(0,0,0,0.6);
+    }
+
+    /* Stat card */
+    .stat-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 6px; padding: 14px 18px;
+      transition: border-color 0.2s;
+    }
+    .stat-card:hover { border-color: var(--border2); }
+
+    /* Scan line overlay */
+    body::after {
+      content: '';
+      position: fixed; inset: 0; pointer-events: none; z-index: 999;
+      background: repeating-linear-gradient(
+        0deg, transparent, transparent 2px,
+        rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px
+      );
+    }
+
+    /* Iframe */
+    #site-iframe {
+      width: 100%; height: 380px; border: none;
+      border-radius: 4px; background: #fff;
+      transform-origin: top left;
+    }
+    .iframe-wrap {
+      overflow: hidden; border-radius: 4px;
+      border: 1px solid var(--border2);
+    }
+
+    /* Spinner */
+    .spin { animation: spin 1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    input[type=number] {
+      background: var(--bg); border: 1px solid var(--border2);
+      color: var(--text); border-radius: 4px; padding: 8px 12px;
+      font-family: 'JetBrains Mono', monospace; font-size: 13px;
+      width: 100%;
+    }
+    input[type=number]:focus { outline: none; border-color: var(--accent-dim); }
+
+    /* Filter bar */
+    .filter-select {
+      background: var(--bg); border: 1px solid var(--border2);
+      color: var(--text); border-radius: 4px; padding: 6px 10px;
+      font-family: 'JetBrains Mono', monospace; font-size: 11px;
+      cursor: pointer; appearance: none; -webkit-appearance: none;
+      padding-right: 24px;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='%234a5e50'%3E%3Cpath d='M0 0l5 6 5-6z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 8px center;
+    }
+    .filter-select:focus { outline: none; border-color: var(--accent-dim); }
+    .filter-input {
+      background: var(--bg); border: 1px solid var(--border2);
+      color: var(--text); border-radius: 4px; padding: 6px 10px;
+      font-family: 'JetBrains Mono', monospace; font-size: 11px; width: 160px;
+    }
+    .filter-input:focus { outline: none; border-color: var(--accent-dim); }
+    .filter-input::placeholder { color: var(--muted); }
+
+    /* Delete button */
+    .delete-btn {
+      padding: 5px 10px; border-radius: 4px; font-size: 10px; font-weight: 600;
+      letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer;
+      border: 1px solid #3a1515; background: #1a0808; color: #d44444;
+      font-family: 'JetBrains Mono', monospace; transition: all 0.15s;
+    }
+    .delete-btn:hover { background: #2a0f0f; border-color: #d44444; }
+  </style>
+</head>
+<body>
+
+<!-- ── Top bar ─────────────────────────────────────────────────────────── -->
+<header style="border-bottom:1px solid var(--border); background:var(--surface);" class="px-6 py-4 flex items-center justify-between sticky top-0 z-50">
+  <div class="flex items-center gap-3">
+    <div style="width:8px;height:8px;background:var(--accent);border-radius:50%;box-shadow:0 0 8px var(--accent);" class="flex-shrink-0"></div>
+    <h1 class="font-syne text-base font-bold tracking-wider" style="color:var(--text);letter-spacing:0.15em;">LEAD PIPELINE</h1>
+    <span style="color:var(--muted);font-size:11px;">// lead-to-website agent</span>
+  </div>
+  <div class="flex items-center gap-3">
+    <span id="last-update" style="color:var(--muted);font-size:11px;"></span>
+    <a href="/api/export-csv" download="leads.csv" class="pipeline-btn active" style="text-decoration:none;">
+      ↓ Export CSV
+    </a>
+    <button onclick="openRunModal()" class="pipeline-btn active">
+      ↑ Import & Run
+    </button>
+  </div>
+</header>
+
+<!-- ── Main layout ─────────────────────────────────────────────────────── -->
+<div class="flex" style="height:calc(100vh - 57px);">
+
+  <!-- Left: table + stats -->
+  <div class="flex-1 flex flex-col overflow-hidden">
+
+    <!-- Stats bar -->
+    <div class="px-6 py-4 flex gap-3 flex-wrap" style="border-bottom:1px solid var(--border);background:var(--surface);">
+      <div class="stat-card flex items-center gap-3 flex-1 min-w-28">
+        <div class="badge-dot dot-discovered flex-shrink-0"></div>
+        <div>
+          <div style="color:var(--muted);font-size:10px;letter-spacing:0.1em;" class="uppercase">Ontdekt</div>
+          <div id="stat-discovered" class="font-syne text-xl font-bold" style="color:var(--text);">—</div>
+        </div>
+      </div>
+      <div class="stat-card flex items-center gap-3 flex-1 min-w-28">
+        <div class="badge-dot dot-evaluated flex-shrink-0"></div>
+        <div>
+          <div style="color:var(--muted);font-size:10px;letter-spacing:0.1em;" class="uppercase">Geëvalueerd</div>
+          <div id="stat-evaluated" class="font-syne text-xl font-bold" style="color:var(--text);">—</div>
+        </div>
+      </div>
+      <div class="stat-card flex items-center gap-3 flex-1 min-w-28">
+        <div class="badge-dot dot-scraped flex-shrink-0"></div>
+        <div>
+          <div style="color:var(--muted);font-size:10px;letter-spacing:0.1em;" class="uppercase">Gescraped</div>
+          <div id="stat-scraped" class="font-syne text-xl font-bold" style="color:var(--text);">—</div>
+        </div>
+      </div>
+      <div class="stat-card flex items-center gap-3 flex-1 min-w-28">
+        <div class="badge-dot dot-generated flex-shrink-0"></div>
+        <div>
+          <div style="color:var(--muted);font-size:10px;letter-spacing:0.1em;" class="uppercase">Gegenereerd</div>
+          <div id="stat-generated" class="font-syne text-xl font-bold" style="color:var(--text);">—</div>
+        </div>
+      </div>
+      <div class="stat-card flex items-center gap-3 flex-1 min-w-28">
+        <div class="badge-dot dot-deployed flex-shrink-0"></div>
+        <div>
+          <div style="color:var(--muted);font-size:10px;letter-spacing:0.1em;" class="uppercase">Gedeployed</div>
+          <div id="stat-deployed" class="font-syne text-xl font-bold" style="color:var(--text);">—</div>
+        </div>
+      </div>
+      <div class="stat-card flex items-center gap-3 flex-1 min-w-28">
+        <div class="badge-dot dot-sent flex-shrink-0"></div>
+        <div>
+          <div style="color:var(--muted);font-size:10px;letter-spacing:0.1em;" class="uppercase">Verstuurd</div>
+          <div id="stat-sent" class="font-syne text-xl font-bold" style="color:var(--text);">—</div>
+        </div>
+      </div>
+      <div class="stat-card flex items-center gap-3 flex-1 min-w-28">
+        <div class="badge-dot dot-skipped flex-shrink-0"></div>
+        <div>
+          <div style="color:var(--muted);font-size:10px;letter-spacing:0.1em;" class="uppercase">Overgeslagen</div>
+          <div id="stat-skipped" class="font-syne text-xl font-bold" style="color:var(--text);">—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Filter bar -->
+    <div class="px-4 py-2 flex items-center gap-3 flex-wrap" style="border-bottom:1px solid var(--border);background:var(--bg);">
+      <input id="filter-search" class="filter-input" type="text" placeholder="Zoek bedrijf..." oninput="applyFilters()" />
+      <select id="filter-industry" class="filter-select" onchange="applyFilters()">
+        <option value="">Alle branches</option>
+      </select>
+      <select id="filter-status" class="filter-select" onchange="applyFilters()">
+        <option value="">Alle statussen</option>
+        <option value="discovered">Ontdekt</option>
+        <option value="evaluated">Geëvalueerd</option>
+        <option value="scraped">Gescraped</option>
+        <option value="generated">Gegenereerd</option>
+        <option value="deployed">Gedeployed</option>
+        <option value="sent">Verstuurd</option>
+        <option value="skipped">Overgeslagen</option>
+      </select>
+      <span id="filter-count" style="color:var(--muted);font-size:11px;margin-left:auto;"></span>
+    </div>
+
+    <!-- Table -->
+    <div class="flex-1 overflow-y-auto">
+      <table class="w-full border-collapse">
+        <thead style="position:sticky;top:0;z-index:10;background:var(--surface);border-bottom:1px solid var(--border2);">
+          <tr>
+            <th class="px-4 py-3 text-left" style="color:var(--muted);font-size:10px;letter-spacing:0.12em;font-weight:600;">BEDRIJF</th>
+            <th class="px-4 py-3 text-left" style="color:var(--muted);font-size:10px;letter-spacing:0.12em;font-weight:600;">STATUS</th>
+            <th class="px-4 py-3 text-left" style="color:var(--muted);font-size:10px;letter-spacing:0.12em;font-weight:600;">LIGHTHOUSE</th>
+            <th class="px-4 py-3 text-left" style="color:var(--muted);font-size:10px;letter-spacing:0.12em;font-weight:600;">VISUEEL</th>
+            <th class="px-4 py-3 text-left" style="color:var(--muted);font-size:10px;letter-spacing:0.12em;font-weight:600;">BRANCHE</th>
+            <th class="px-4 py-3 text-left" style="color:var(--muted);font-size:10px;letter-spacing:0.12em;font-weight:600;">STAD</th>
+          </tr>
+        </thead>
+        <tbody id="leads-tbody">
+          <tr>
+            <td colspan="6" class="px-4 py-8 text-center" style="color:var(--muted);">
+              <div class="spin inline-block mr-2">⟳</div> Laden...
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Right: detail panel -->
+  <div id="detail-panel" style="width:480px;border-left:1px solid var(--border);background:var(--surface);overflow-y:auto;position:relative;flex-shrink:0;">
+    <div id="panel-empty" class="flex flex-col items-center justify-center h-full" style="color:var(--muted);">
+      <div class="font-syne text-4xl mb-3" style="opacity:0.15;">↗</div>
+      <p style="font-size:11px;letter-spacing:0.1em;" class="uppercase">Selecteer een bedrijf</p>
+    </div>
+    <div id="panel-content" class="hidden">
+      <!-- filled by JS -->
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Run Pipeline Modal ───────────────────────────────────────────────── -->
+<div id="run-modal">
+  <div class="modal-box">
+    <h2 class="font-syne font-bold text-lg mb-1" style="color:var(--text);">Leads Importeren & Verwerken</h2>
+    <p style="color:var(--muted);font-size:11px;" class="mb-5">Upload een CSV lead list en verwerk ze door de pipeline.</p>
+
+    <!-- CSV Upload -->
+    <label style="color:var(--muted);font-size:10px;letter-spacing:0.1em;" class="uppercase block mb-2">CSV Bestand</label>
+    <input type="file" id="csv-file" accept=".csv" class="mb-5" style="background:var(--surface2);border:1px solid var(--border2);color:var(--text);border-radius:4px;padding:6px 10px;font-family:'JetBrains Mono',monospace;font-size:11px;width:100%;" />
+
+    <div id="modal-log" class="hidden mb-4">
+      <div id="log-terminal"></div>
+    </div>
+
+    <div class="flex gap-3">
+      <button id="import-btn" onclick="importCSV()" class="pipeline-btn active flex-1">
+        ↑ Importeer CSV
+      </button>
+      <button id="run-btn" onclick="startFullPipeline()" class="pipeline-btn inactive flex-1" disabled>
+        ▶ Verwerk Pipeline
+      </button>
+      <button onclick="closeRunModal()" class="pipeline-btn inactive" style="padding:7px 14px;">
+        ✕
+      </button>
+    </div>
+  </div>
+</div>
+
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+let activeCompanyId = null;
+let pollTimer = null;
+let activeJobId = null;
+let allCompanies = [];
+
+// ── Boot ───────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  loadStats();
+  loadLeads();
+  loadIndustries();
+  setInterval(() => { loadStats(); loadLeads(); loadIndustries(); }, 10000);
+});
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function scoreColor(s) {
+  if (s === null || s === undefined) return 'var(--muted)';
+  if (s >= 70) return '#3dff8a';
+  if (s >= 40) return '#c49a2a';
+  return '#d44444';
+}
+
+function scoreBar(val) {
+  if (val === null || val === undefined) return `<span style="color:var(--muted)">—</span>`;
+  const pct = Math.min(100, val);
+  const col = scoreColor(val);
+  return `
+    <div class="flex items-center gap-2">
+      <div class="score-bar">
+        <div class="score-fill" style="width:${pct}%;background:${col};"></div>
+      </div>
+      <span style="color:${col};font-size:11px;min-width:28px;text-align:right;">${Math.round(val)}</span>
+    </div>`;
+}
+
+function badge(status) {
+  const labels = {
+    discovered: 'Ontdekt', evaluated: 'Geëvalueerd', scraped: 'Gescraped',
+    generated: 'Gegenereerd', deployed: 'Gedeployed', sent: 'Verstuurd', skipped: 'Overgeslagen'
+  };
+  return `<span class="badge s-${status}"><span class="badge-dot dot-${status}"></span>${labels[status] || status}</span>`;
+}
+
+function gauge(label, val) {
+  if (val === null || val === undefined) {
+    return `<div class="text-center"><div style="color:var(--muted);font-size:10px;letter-spacing:0.08em;" class="uppercase mb-1">${label}</div><div style="color:var(--muted);" class="text-lg font-bold">—</div></div>`;
+  }
+  const pct = Math.min(100, val);
+  const col = scoreColor(val);
+  const r = 26, circ = 2 * Math.PI * r;
+  const dash = (pct / 100) * circ;
+  return `
+    <div class="text-center">
+      <div style="color:var(--muted);font-size:10px;letter-spacing:0.08em;" class="uppercase mb-2">${label}</div>
+      <div class="gauge-ring mx-auto">
+        <svg width="64" height="64" viewBox="0 0 64 64">
+          <circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--border2)" stroke-width="5"/>
+          <circle cx="32" cy="32" r="${r}" fill="none" stroke="${col}" stroke-width="5"
+            stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}"
+            stroke-linecap="round"/>
+        </svg>
+        <div class="label" style="color:${col};">${Math.round(val)}</div>
+      </div>
+    </div>`;
+}
+
+// ── Stats ──────────────────────────────────────────────────────────────────
+async function loadStats() {
+  const data = await fetch('/api/stats').then(r => r.json());
+  ['discovered','evaluated','scraped','generated','deployed','sent','skipped'].forEach(k => {
+    const el = document.getElementById(`stat-${k}`);
+    if (el) el.textContent = data[k] ?? 0;
+  });
+  const now = new Date();
+  document.getElementById('last-update').textContent =
+    `bijgewerkt ${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}:${now.getSeconds().toString().padStart(2,'0')}`;
+}
+
+// ── Leads table ────────────────────────────────────────────────────────────
+async function loadLeads() {
+  allCompanies = await fetch('/api/companies').then(r => r.json());
+  renderTable(allCompanies);
+}
+
+async function loadIndustries() {
+  const industries = await fetch('/api/industries').then(r => r.json());
+  const sel = document.getElementById('filter-industry');
+  const current = sel.value;
+  sel.innerHTML = '<option value="">Alle branches</option>' +
+    industries.map(i => `<option value="${escHtml(i)}"${i === current ? ' selected' : ''}>${escHtml(i)}</option>`).join('');
+}
+
+function applyFilters() {
+  const search = document.getElementById('filter-search').value.toLowerCase();
+  const industry = document.getElementById('filter-industry').value;
+  const status = document.getElementById('filter-status').value;
+  const filtered = allCompanies.filter(c => {
+    if (search && !c.name.toLowerCase().includes(search) && !(c.city||'').toLowerCase().includes(search)) return false;
+    if (industry && c.industry !== industry) return false;
+    if (status && c.status !== status) return false;
+    return true;
+  });
+  renderTable(filtered);
+}
+
+function renderTable(companies) {
+  const tbody = document.getElementById('leads-tbody');
+  const countEl = document.getElementById('filter-count');
+  if (countEl) countEl.textContent = companies.length !== allCompanies.length
+    ? `${companies.length} / ${allCompanies.length}`
+    : `${companies.length} bedrijven`;
+
+  if (!companies.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-8 text-center" style="color:var(--muted);">Geen bedrijven gevonden.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = companies.map(c => `
+    <tr class="lead-row${c.id === activeCompanyId ? ' active' : ''}" onclick="openDetail(${c.id})" data-id="${c.id}">
+      <td class="px-4 py-3">
+        <div style="font-weight:600;color:var(--text);">${escHtml(c.name)}</div>
+        <a href="${escHtml(c.website_url)}" target="_blank" onclick="event.stopPropagation()"
+           style="color:var(--muted);font-size:11px;text-decoration:none;" class="hover:text-green-400">
+          ↗ ${escHtml(c.website_url.replace(/^https?:\/\/(www\.)?/,'').slice(0,32))}
+        </a>
+      </td>
+      <td class="px-4 py-3">${badge(c.status)}</td>
+      <td class="px-4 py-3" style="min-width:120px;">${scoreBar(c.lighthouse_combined)}</td>
+      <td class="px-4 py-3" style="min-width:100px;">${scoreBar(c.visual_score)}</td>
+      <td class="px-4 py-3" style="color:var(--muted);font-size:11px;">${escHtml(c.industry || '—').slice(0,24)}</td>
+      <td class="px-4 py-3" style="color:var(--muted);font-size:11px;">${escHtml(c.city || '—')}</td>
+    </tr>
+  `).join('');
+}
+
+function escHtml(s) {
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Detail panel ────────────────────────────────────────────────────────────
+async function openDetail(id) {
+  activeCompanyId = id;
+  // highlight row
+  document.querySelectorAll('.lead-row').forEach(r => {
+    r.classList.toggle('active', parseInt(r.dataset.id) === id);
+  });
+
+  const panel = document.getElementById('detail-panel');
+  panel.classList.add('open');
+  document.getElementById('panel-empty').classList.add('hidden');
+  document.getElementById('panel-content').classList.remove('hidden');
+  document.getElementById('panel-content').innerHTML = `
+    <div class="flex items-center justify-center h-32" style="color:var(--muted);">
+      <div class="spin mr-2">⟳</div> Laden...
+    </div>`;
+
+  const data = await fetch(`/api/companies/${id}`).then(r => r.json());
+  renderDetail(data);
+}
+
+function nextStep(status) {
+  const steps = ['discover','evaluate','scrape','generate','build','deploy'];
+  const map = { discovered:'evaluate', evaluated:'scrape', scraped:'generate', generated:'build', deployed:null, sent:null, skipped:null };
+  return map[status] || null;
+}
+
+function renderDetail(data) {
+  const { company, evaluation, content, site } = data;
+  const next = nextStep(company.status);
+
+  const stepButtons = ['evaluate','scrape','generate','build','deploy'].map(s => {
+    const isNext = s === next;
+    return `<button
+      class="pipeline-btn ${isNext ? 'active' : 'inactive'}"
+      id="btn-${s}"
+      ${isNext ? `onclick="runStep('${s}', ${company.id})"` : 'disabled'}
+    >${stepLabel(s)}</button>`;
+  }).join('');
+
+  const iframeSection = site?.vercel_url
+    ? `<div class="iframe-wrap">
+        <div style="background:var(--surface2);padding:8px 12px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;">
+          <div style="display:flex;gap:4px;">
+            <div style="width:8px;height:8px;border-radius:50%;background:#d44444;"></div>
+            <div style="width:8px;height:8px;border-radius:50%;background:#c49a2a;"></div>
+            <div style="width:8px;height:8px;border-radius:50%;background:#3dff8a;"></div>
+          </div>
+          <a href="${escHtml(site.vercel_url)}" target="_blank" style="color:var(--muted);font-size:11px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;">
+            ${escHtml(site.vercel_url)}
+          </a>
+          <a href="${escHtml(site.vercel_url)}" target="_blank" style="color:var(--accent);font-size:11px;white-space:nowrap;text-decoration:none;">↗ Open</a>
+        </div>
+        <iframe id="site-iframe" src="${escHtml(site.vercel_url)}" sandbox="allow-scripts allow-same-origin"></iframe>
+      </div>`
+    : `<div style="background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:40px;text-align:center;color:var(--muted);">
+        <div class="font-syne text-2xl mb-2" style="opacity:0.2;">⬡</div>
+        <p style="font-size:11px;letter-spacing:0.1em;" class="uppercase">Nog niet gegenereerd</p>
+      </div>`;
+
+  const issuesList = evaluation?.visual_issues?.length
+    ? evaluation.visual_issues.map(i => `<li style="padding:4px 0;border-bottom:1px solid var(--border);color:var(--text);">${escHtml(i)}</li>`).join('')
+    : `<li style="color:var(--muted);">—</li>`;
+
+  const servicesList = content?.services?.length
+    ? content.services.map(s => `
+        <div style="padding:8px 0;border-bottom:1px solid var(--border);">
+          <div style="font-weight:600;color:var(--text);">${escHtml(s.name)}</div>
+          ${s.description ? `<div style="color:var(--muted);font-size:11px;margin-top:2px;">${escHtml(s.description)}</div>` : ''}
+        </div>`).join('')
+    : `<div style="color:var(--muted);">—</div>`;
+
+  document.getElementById('panel-content').innerHTML = `
+    <!-- Header -->
+    <div style="padding:20px 20px 16px;border-bottom:1px solid var(--border);">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex-1 min-w-0">
+          <h2 class="font-syne font-bold text-lg leading-tight" style="color:var(--text);">${escHtml(company.name)}</h2>
+          <a href="${escHtml(company.website_url)}" target="_blank"
+             style="color:var(--muted);font-size:11px;text-decoration:none;" class="hover:text-green-400">
+            ↗ ${escHtml(company.website_url)}
+          </a>
+        </div>
+        <div class="flex items-center gap-2 flex-shrink-0">
+          ${badge(company.status)}
+          <button class="delete-btn" onclick="deleteCompany(${company.id}, '${escHtml(company.name).replace(/'/g,"\\'")}')">✕ Verwijder</button>
+        </div>
+      </div>
+      ${company.industry ? `<div style="margin-top:8px;color:var(--muted);font-size:11px;">${escHtml(company.industry)}${company.city ? ' · ' + escHtml(company.city) : ''}</div>` : ''}
+    </div>
+
+    <!-- Pipeline actions -->
+    <div style="padding:16px 20px;border-bottom:1px solid var(--border);">
+      <div style="color:var(--muted);font-size:10px;letter-spacing:0.12em;margin-bottom:10px;" class="uppercase">Volgende stap</div>
+      <div class="flex flex-wrap gap-2">${stepButtons}</div>
+      <div id="job-log-${company.id}" class="hidden mt-3">
+        <div id="log-terminal-${company.id}" style="background:#060908;border:1px solid var(--border);border-radius:4px;padding:10px;max-height:120px;overflow-y:auto;font-size:11px;line-height:1.6;color:#7aaa88;"></div>
+      </div>
+    </div>
+
+    <!-- Lighthouse gauges -->
+    <div style="padding:16px 20px;border-bottom:1px solid var(--border);">
+      <div style="color:var(--muted);font-size:10px;letter-spacing:0.12em;margin-bottom:12px;" class="uppercase">Lighthouse Scores</div>
+      <div class="grid grid-cols-4 gap-2">
+        ${gauge('Perf', evaluation?.lighthouse_performance)}
+        ${gauge('A11y', evaluation?.lighthouse_accessibility)}
+        ${gauge('SEO', evaluation?.lighthouse_seo)}
+        ${gauge('BP', evaluation?.lighthouse_best_practices)}
+      </div>
+    </div>
+
+    <!-- Visual issues -->
+    <div style="padding:16px 20px;border-bottom:1px solid var(--border);">
+      <div style="color:var(--muted);font-size:10px;letter-spacing:0.12em;margin-bottom:10px;" class="uppercase">Visuele Problemen</div>
+      <ul style="list-style:none;padding:0;margin:0;font-size:12px;">${issuesList}</ul>
+    </div>
+
+    <!-- Services -->
+    ${content ? `
+    <div style="padding:16px 20px;border-bottom:1px solid var(--border);">
+      <div style="color:var(--muted);font-size:10px;letter-spacing:0.12em;margin-bottom:10px;" class="uppercase">Diensten</div>
+      ${servicesList}
+    </div>` : ''}
+
+    <!-- Site preview -->
+    <div style="padding:16px 20px;">
+      <div style="color:var(--muted);font-size:10px;letter-spacing:0.12em;margin-bottom:10px;" class="uppercase">Website Preview</div>
+      ${iframeSection}
+    </div>
+  `;
+}
+
+function stepLabel(s) {
+  return {evaluate:'Evalueren',scrape:'Scrapen',generate:'Genereren',build:'Bouwen',deploy:'Deployen'}[s] || s;
+}
+
+// ── Pipeline step execution ────────────────────────────────────────────────
+async function runStep(step, companyId) {
+  const btn = document.getElementById(`btn-${step}`);
+  if (btn) { btn.classList.remove('active'); btn.classList.add('running'); btn.textContent = '⟳ ' + stepLabel(step); }
+
+  const logEl = document.getElementById(`job-log-${companyId}`);
+  const termEl = document.getElementById(`log-terminal-${companyId}`);
+  if (logEl) logEl.classList.remove('hidden');
+  if (termEl) termEl.innerHTML = '<span style="color:var(--muted)">Starting...</span>';
+
+  const resp = await fetch(`/api/pipeline/${step}/${companyId}`, { method: 'POST' });
+  const { job_id } = await resp.json();
+
+  pollJob(job_id, termEl, async () => {
+    if (btn) { btn.classList.remove('running'); }
+    await loadLeads();
+    await loadStats();
+    const data = await fetch(`/api/companies/${companyId}`).then(r => r.json());
+    renderDetail(data);
+  });
+}
+
+function pollJob(jobId, termEl, onDone) {
+  const iv = setInterval(async () => {
+    const job = await fetch(`/api/jobs/${jobId}`).then(r => r.json());
+    if (termEl) {
+      termEl.innerHTML = job.logs.map(l => {
+        const cls = l.includes('Error') || l.includes('error') ? 'log-line-error'
+                  : l.includes('✓') || l.includes('complete') || l.includes('Done') ? 'log-line-success' : '';
+        return `<div class="${cls}">${escHtml(l)}</div>`;
+      }).join('');
+      termEl.scrollTop = termEl.scrollHeight;
+    }
+    if (job.status === 'done' || job.status === 'error') {
+      clearInterval(iv);
+      onDone?.();
+    }
+  }, 800);
+}
+
+// ── Run Pipeline Modal ─────────────────────────────────────────────────────
+function openRunModal() {
+  document.getElementById('run-modal').classList.add('open');
+  document.getElementById('modal-log').classList.add('hidden');
+  document.getElementById('log-terminal').innerHTML = '';
+  document.getElementById('import-btn').textContent = '↑ Importeer CSV';
+  document.getElementById('import-btn').className = 'pipeline-btn active flex-1';
+  document.getElementById('import-btn').disabled = false;
+  document.getElementById('run-btn').textContent = '▶ Verwerk Pipeline';
+  document.getElementById('run-btn').className = 'pipeline-btn inactive flex-1';
+  document.getElementById('run-btn').disabled = true;
+}
+function closeRunModal() {
+  document.getElementById('run-modal').classList.remove('open');
+}
+
+async function importCSV() {
+  const fileInput = document.getElementById('csv-file');
+  if (!fileInput.files.length) { alert('Selecteer eerst een CSV bestand.'); return; }
+
+  const btn = document.getElementById('import-btn');
+  btn.textContent = '⟳ Importeren...';
+  btn.className = 'pipeline-btn running flex-1';
+  btn.disabled = true;
+
+  document.getElementById('modal-log').classList.remove('hidden');
+  const termEl = document.getElementById('log-terminal');
+  termEl.innerHTML = '<span style="color:var(--muted)">CSV uploaden...</span>';
+
+  const formData = new FormData();
+  formData.append('file', fileInput.files[0]);
+
+  try {
+    const resp = await fetch('/api/import-csv', { method: 'POST', body: formData });
+    if (!resp.ok) throw new Error(`Server error: ${resp.status}`);
+    const { job_id } = await resp.json();
+
+    pollJob(job_id, termEl, async () => {
+      btn.textContent = '✓ Geïmporteerd';
+      btn.className = 'pipeline-btn active flex-1';
+      btn.disabled = false;
+      // Enable the pipeline run button
+      const runBtn = document.getElementById('run-btn');
+      runBtn.className = 'pipeline-btn active flex-1';
+      runBtn.disabled = false;
+      // Refresh table immediately
+      await loadStats();
+      await loadLeads();
+      await loadIndustries();
+    });
+  } catch (e) {
+    termEl.innerHTML = `<div class="log-line-error">Import mislukt: ${escHtml(String(e))}</div>`;
+    btn.textContent = '↑ Importeer CSV';
+    btn.className = 'pipeline-btn active flex-1';
+    btn.disabled = false;
+  }
+}
+
+async function startFullPipeline() {
+  const btn = document.getElementById('run-btn');
+  btn.textContent = '⟳ Bezig...';
+  btn.className = 'pipeline-btn running flex-1';
+  btn.disabled = true;
+
+  document.getElementById('modal-log').classList.remove('hidden');
+  const termEl = document.getElementById('log-terminal');
+  termEl.innerHTML = '<span style="color:var(--muted)">Pipeline gestart...</span>';
+
+  const resp = await fetch('/api/pipeline/run', { method: 'POST' });
+  const { job_id } = await resp.json();
+
+  pollJob(job_id, termEl, async () => {
+    btn.textContent = '✓ Klaar';
+    btn.className = 'pipeline-btn active flex-1';
+    btn.disabled = false;
+    await loadStats();
+    await loadLeads();
+  });
+}
+
+// ── Delete company ─────────────────────────────────────────────────────────
+async function deleteCompany(id, name) {
+  if (!confirm(`Verwijder "${name}" en alle bijbehorende data?`)) return;
+  await fetch(`/api/companies/${id}`, { method: 'DELETE' });
+  activeCompanyId = null;
+  document.getElementById('detail-panel').classList.remove('open');
+  document.getElementById('panel-empty').classList.remove('hidden');
+  document.getElementById('panel-content').classList.add('hidden');
+  await loadLeads();
+  await loadStats();
+}
+
+// Close modal on backdrop click
+document.getElementById('run-modal').addEventListener('click', e => {
+  if (e.target === document.getElementById('run-modal')) closeRunModal();
+});
+</script>
+</body>
+</html>
